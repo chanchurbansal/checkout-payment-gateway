@@ -72,3 +72,15 @@ Retrieve the payment with `curl -i http://localhost:8090/payment/<id>`, using th
 ```
 
 The tests run without Docker. They exercise the HTTP endpoints, verify the bank request, and check validation, retrieval, masking, and bank failures against a stubbed bank. They also verify the pending state before the bank responds, and that a timeout leaves a retrievable payment.
+
+## Out of scope
+
+| Production concern | What a production implementation would cover |
+| --- | --- |
+| Persistent payment storage | Store payment IDs, masked card details, status, and timestamps in a durable database. Preserve records across restarts and support lookups across gateway instances. |
+| Secure storage of payment-critical data | Use a payment provider token or a dedicated card vault if full card numbers need to be retained. Protect any retained card numbers with encryption and restricted access. Discard CVV after authorization, even if encrypted. [PCI SSC guidance on CVV retention](https://www.pcisecuritystandards.org/faqs/1280/) |
+| Payment retries and reconciliation | Reconcile an `OutcomeUnknown` payment with the bank before retrying. Retry when the bank confirms the original request was never processed or supports idempotent replay. |
+| Idempotency keys | Atomically associate a merchant-scoped key with a payment ID in durable storage so repeated or concurrent submissions share one authorization attempt. |
+| Bank credentials and encryption keys | Use TLS for the bank connection, manage and rotate bank credentials in a secrets manager, and manage encryption keys separately through a key management service. |
+| Rate limiting | Apply per-merchant request limits and return `429 Too Many Requests` when a caller exceeds its limit. |
+| Audit logging and PCI DSS | Record access to cardholder data and security-relevant actions without logging card numbers or CVVs. Protect audit logs from tampering, control access, and define retention and review procedures. The simulator exercise does not assess PCI DSS compliance. [PCI DSS overview](https://www.pcisecuritystandards.org/standards/pci-dss/) |
