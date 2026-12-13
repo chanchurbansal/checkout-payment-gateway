@@ -6,8 +6,8 @@ import com.checkout.payment.gateway.bank.BankResponseDto;
 import com.checkout.payment.gateway.enums.PaymentCurrency;
 import com.checkout.payment.gateway.enums.PaymentStatus;
 import com.checkout.payment.gateway.exception.BankException;
-import com.checkout.payment.gateway.exception.EventProcessingException;
 import com.checkout.payment.gateway.exception.PaymentAuthorizationException;
+import com.checkout.payment.gateway.exception.PaymentNotFoundException;
 import com.checkout.payment.gateway.model.Payment;
 import com.checkout.payment.gateway.model.PaymentRequestDto;
 import com.checkout.payment.gateway.model.PaymentResponseDto;
@@ -38,7 +38,7 @@ public class PaymentGatewayService {
   public PaymentResponseDto getPayment(UUID id) {
     LOG.debug("Looking up payment {}", id);
     return paymentsRepository.get(id).map(Payment::toResponse)
-        .orElseThrow(() -> new EventProcessingException("Invalid ID"));
+        .orElseThrow(PaymentNotFoundException::new);
   }
 
   public PaymentResponseDto processPayment(PaymentRequestDto request) {
