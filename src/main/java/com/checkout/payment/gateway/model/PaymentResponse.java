@@ -4,7 +4,7 @@ import com.checkout.payment.gateway.enums.PaymentCurrency;
 import com.checkout.payment.gateway.enums.PaymentStatus;
 import java.util.UUID;
 
-public final class PostPaymentResponse {
+public final class PaymentResponse {
 
   private final UUID id;
   private final PaymentStatus status;
@@ -14,7 +14,7 @@ public final class PostPaymentResponse {
   private final PaymentCurrency currency;
   private final long amount;
 
-  public PostPaymentResponse(UUID id, PaymentStatus status, String cardNumberLastFour,
+  public PaymentResponse(UUID id, PaymentStatus status, String cardNumberLastFour,
       int expiryMonth, int expiryYear, PaymentCurrency currency, long amount) {
     this.id = id;
     this.status = status;

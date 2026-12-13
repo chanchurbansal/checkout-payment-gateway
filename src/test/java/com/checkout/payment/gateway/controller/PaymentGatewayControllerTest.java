@@ -15,6 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.checkout.payment.gateway.model.PaymentRequest;
 import com.checkout.payment.gateway.repository.PaymentsRepository;
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
@@ -22,6 +23,11 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -126,7 +132,6 @@ class PaymentGatewayControllerTest {
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.status").value("Rejected"))
         .andExpect(header().doesNotExist("Location"));
-    verify(paymentsRepository, never()).add(any());
   }
 
   static Stream<Arguments> invalidRequests() {
@@ -163,20 +168,24 @@ class PaymentGatewayControllerTest {
     submit(body)
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.status").value("Rejected"));
-    verify(paymentsRepository, never()).add(any());
+    verify(paymentsRepository, never()).reserve(any(), any(), any(), any());
   }
 
   @ParameterizedTest
   @MethodSource("bankFailures")
-  void bankFailuresCreateNoPayment(ResponseCreator response, int expectedStatus) throws Exception {
+  void bankFailuresLeaveAnOutcomeUnknownPayment(ResponseCreator response, int expectedStatus)
+      throws Exception {
     bank.expect(requestTo("http://localhost:8080/payments")).andRespond(response);
 
-    submit(VALID_REQUEST)
+    String location = submit(VALID_REQUEST)
         .andExpect(status().is(expectedStatus))
-        .andExpect(header().doesNotExist("Location"))
-        .andExpect(jsonPath("$.id").doesNotExist())
-        .andExpect(jsonPath("$.status").doesNotExist());
-    verify(paymentsRepository, never()).add(any());
+        .andExpect(jsonPath("$.status").value("OutcomeUnknown"))
+        .andReturn().getResponse().getHeader("Location");
+
+    mvc.perform(get(location)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("OutcomeUnknown"))
+        .andExpect(jsonPath("$.cardNumberLastFour").value("0007"))
+        .andExpect(jsonPath("$.cvv").doesNotExist());
   }
 
   static Stream<Arguments> bankFailures() {
@@ -188,8 +197,7 @@ class PaymentGatewayControllerTest {
         Arguments.of(withSuccess("{\"authorized\":\"false\"}", MediaType.APPLICATION_JSON), 502),
         Arguments.of(withSuccess("invalid json", MediaType.APPLICATION_JSON), 502),
         Arguments.of(withSuccess(" ", MediaType.APPLICATION_JSON), 502),
-        Arguments.of((ResponseCreator) request -> { throw new SocketTimeoutException(); }, 504),
-        Arguments.of((ResponseCreator) request -> { throw new ConnectException(); }, 503));
+        Arguments.of((ResponseCreator) request -> { throw new SocketTimeoutException(); }, 504));
   }
 
   @Test
@@ -204,7 +212,7 @@ class PaymentGatewayControllerTest {
 
   @Test
   void documentsWriteOnlyCardFields() throws Exception {
-    String schema = "$.components.schemas.PostPaymentRequest.properties";
+    String schema = "$.components.schemas.PaymentRequest.properties";
     mvc.perform(get("/v3/api-docs"))
         .andExpect(status().isOk())
         .andExpect(jsonPath(schema + ".card_number.writeOnly").value(true))
@@ -219,7 +227,7 @@ class PaymentGatewayControllerTest {
   void returns404ForUnknownPayment() throws Exception {
     mvc.perform(get("/payment/" + UUID.randomUUID()))
         .andExpect(status().isNotFound())
-        .andExpect(jsonPath("$.message").value("Page not found"));
+        .andExpect(jsonPath("$.message").value("PaymentID not found"));
   }
 
   @Test
@@ -227,6 +235,123 @@ class PaymentGatewayControllerTest {
     mvc.perform(get("/payment/invalid"))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.message").value("Invalid payment ID"));
+  }
+
+  @Test
+  void overlappingRequestsShareOneBankCall() throws Exception {
+    CountDownLatch bankEntered = new CountDownLatch(1);
+    CountDownLatch releaseBank = new CountDownLatch(1);
+    bank.expect(requestTo("http://localhost:8080/payments")).andRespond(request -> {
+      bankEntered.countDown();
+      try {
+        assertThat(releaseBank.await(5, TimeUnit.SECONDS)).isTrue();
+      } catch (InterruptedException ex) {
+        Thread.currentThread().interrupt();
+        throw new AssertionError(ex);
+      }
+      return authorizedResponse().createResponse(request);
+    });
+
+    String key = UUID.randomUUID().toString();
+    ExecutorService executor = Executors.newSingleThreadExecutor();
+    try {
+      Future<ResultActions> first = executor.submit(() -> submit(VALID_REQUEST, key));
+      assertThat(bankEntered.await(5, TimeUnit.SECONDS)).isTrue();
+      String location = submit(VALID_REQUEST, key)
+          .andExpect(status().isAccepted())
+          .andExpect(jsonPath("$.status").value("Processing"))
+          .andReturn().getResponse().getHeader("Location");
+      mvc.perform(get(location)).andExpect(status().isOk())
+          .andExpect(jsonPath("$.status").value("Processing"));
+
+      releaseBank.countDown();
+      first.get(5, TimeUnit.SECONDS).andExpect(status().isCreated())
+          .andExpect(header().string("Location", location));
+      submit(VALID_REQUEST, key).andExpect(status().isCreated())
+          .andExpect(header().string("Location", location))
+          .andExpect(jsonPath("$.status").value("Authorized"));
+    } finally {
+      releaseBank.countDown();
+      executor.shutdownNow();
+    }
+  }
+
+  @Test
+  void timeoutReplayReusesPaymentIdWithoutCallingBankAgain() throws Exception {
+    bank.expect(requestTo("http://localhost:8080/payments")).andRespond(request -> {
+      throw new SocketTimeoutException();
+    });
+
+    String key = UUID.randomUUID().toString();
+    String location = submit(VALID_REQUEST, key).andExpect(status().isGatewayTimeout())
+        .andExpect(jsonPath("$.status").value("OutcomeUnknown"))
+        .andReturn().getResponse().getHeader("Location");
+    submit(VALID_REQUEST, key).andExpect(status().isGatewayTimeout())
+        .andExpect(header().string("Location", location))
+        .andExpect(jsonPath("$.status").value("OutcomeUnknown"));
+    mvc.perform(get(location)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("OutcomeUnknown"));
+  }
+
+  @Test
+  void connectionRefusalCanBeRetriedWithTheSameId() throws Exception {
+    bank.expect(requestTo("http://localhost:8080/payments")).andRespond(request -> {
+      throw new ConnectException();
+    });
+    bank.expect(requestTo("http://localhost:8080/payments")).andRespond(authorizedResponse());
+
+    String key = UUID.randomUUID().toString();
+    String location = submit(VALID_REQUEST, key).andExpect(status().isServiceUnavailable())
+        .andExpect(jsonPath("$.status").value("NotSent"))
+        .andReturn().getResponse().getHeader("Location");
+    submit(VALID_REQUEST, key).andExpect(status().isCreated())
+        .andExpect(header().string("Location", location))
+        .andExpect(jsonPath("$.status").value("Authorized"));
+  }
+
+  @Test
+  void reuseWithDifferentCardNumberOrAmountConflicts() throws Exception {
+    bank.expect(requestTo("http://localhost:8080/payments")).andRespond(authorizedResponse());
+    String key = UUID.randomUUID().toString();
+    submit(VALID_REQUEST, key).andExpect(status().isCreated());
+
+    submit(VALID_REQUEST.replace("222240534320007", "322240534320007"), key)
+        .andExpect(status().isConflict());
+    submit(VALID_REQUEST.replace("1050", "1060"), key)
+        .andExpect(status().isConflict());
+  }
+
+  @Test
+  void invalidIdempotencyKeyIsRejectedBeforeCallingBank() throws Exception {
+    submit(VALID_REQUEST, "contains spaces")
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.status").value("Rejected"));
+    verify(paymentsRepository, never()).reserve(any(), any(), any(), any());
+  }
+
+  @Test
+  void expiredRequestDoesNotReserveItsIdempotencyKey() throws Exception {
+    bank.expect(requestTo("http://localhost:8080/payments")).andRespond(authorizedResponse());
+    String key = UUID.randomUUID().toString();
+    submit(VALID_REQUEST.replace("2030", "2029"), key).andExpect(status().isBadRequest());
+    submit(VALID_REQUEST, key).andExpect(status().isCreated());
+  }
+
+  @Test
+  void requestHasCardTailAndSafeLogRepresentation() {
+    PaymentRequest request = new PaymentRequest("222240534320007", 4, 2030, "GBP", 1050L, "012");
+
+    assertThat(request.getCardTail()).isEqualTo("0007");
+    assertThat(request.toString()).isEqualTo("PaymentRequest");
+  }
+
+  private ResponseCreator authorizedResponse() {
+    return withSuccess("{\"authorized\":true}", MediaType.APPLICATION_JSON);
+  }
+
+  private ResultActions submit(String body, String key) throws Exception {
+    return mvc.perform(post("/payment").header("Idempotency-Key", key)
+        .contentType(MediaType.APPLICATION_JSON).content(body));
   }
 
   private ResultActions submit(String body) throws Exception {

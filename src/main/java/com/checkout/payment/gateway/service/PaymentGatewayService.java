@@ -3,18 +3,25 @@ package com.checkout.payment.gateway.service;
 import com.checkout.payment.gateway.bank.BankClient;
 import com.checkout.payment.gateway.enums.PaymentCurrency;
 import com.checkout.payment.gateway.enums.PaymentStatus;
+import com.checkout.payment.gateway.exception.BankException;
 import com.checkout.payment.gateway.exception.EventProcessingException;
 import com.checkout.payment.gateway.exception.InvalidPaymentException;
-import com.checkout.payment.gateway.model.PostPaymentRequest;
-import com.checkout.payment.gateway.model.PostPaymentResponse;
+import com.checkout.payment.gateway.model.Payment;
+import com.checkout.payment.gateway.model.PaymentRequest;
+import com.checkout.payment.gateway.model.PaymentResponse;
 import com.checkout.payment.gateway.repository.PaymentsRepository;
-import java.time.Clock;
-import java.time.YearMonth;
-import java.util.Set;
+import com.checkout.payment.gateway.repository.PaymentsRepository.Reservation;
+import java.nio.charset.StandardCharsets;
+import java.security.InvalidKeyException;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.util.Base64;
 import java.util.UUID;
-import java.util.regex.Pattern;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -22,68 +29,78 @@ public class PaymentGatewayService {
 
   private static final Logger LOG = LoggerFactory.getLogger(PaymentGatewayService.class);
 
-  private static final Set<PaymentCurrency> SUPPORTED_CURRENCIES =
-      Set.of(PaymentCurrency.GBP, PaymentCurrency.USD, PaymentCurrency.EUR);
-  private static final Pattern CARD_NUMBER = Pattern.compile("[0-9]{14,19}");
-  private static final Pattern CVV = Pattern.compile("[0-9]{3,4}");
+  private static final String FINGERPRINT_ALGORITHM = "HmacSHA256";
 
   private final PaymentsRepository paymentsRepository;
   private final BankClient bankClient;
-  private final Clock clock;
+  private final PaymentValidator validator;
+  private final SecretKeySpec fingerprintKey;
 
   public PaymentGatewayService(PaymentsRepository paymentsRepository, BankClient bankClient,
-      Clock clock) {
+      PaymentValidator validator) {
     this.paymentsRepository = paymentsRepository;
     this.bankClient = bankClient;
-    this.clock = clock;
+    this.validator = validator;
+    byte[] key = new byte[32];
+    new SecureRandom().nextBytes(key);
+    this.fingerprintKey = new SecretKeySpec(key, FINGERPRINT_ALGORITHM);
   }
 
-  public PostPaymentResponse getPaymentById(UUID id) {
+  public PaymentResponse getPaymentById(UUID id) {
     LOG.debug("Looking up payment {}", id);
-    return paymentsRepository.get(id).orElseThrow(() -> new EventProcessingException("Invalid ID"));
+    return paymentsRepository.get(id).map(Payment::toResponse)
+        .orElseThrow(() -> new EventProcessingException("Invalid ID"));
   }
 
-  public PostPaymentResponse processPayment(PostPaymentRequest request) {
-    PaymentCurrency currency = validate(request);
-    UUID paymentId = UUID.randomUUID();
-    LOG.debug("Requesting bank authorization for payment {}", paymentId);
-    PaymentStatus status = bankClient.authorize(request)
-        ? PaymentStatus.AUTHORIZED : PaymentStatus.DECLINED;
-    String cardNumber = request.getCardNumber();
-    PostPaymentResponse payment = new PostPaymentResponse(paymentId, status,
-        cardNumber.substring(cardNumber.length() - 4), request.getExpiryMonth(),
-        request.getExpiryYear(), currency, request.getAmount());
-    paymentsRepository.add(payment);
-    LOG.debug("Stored payment {} with status {}", paymentId, status);
-    return payment;
+  public Payment processPayment(PaymentRequest request, String idempotencyKey) {
+    PaymentCurrency currency = validator.validate(request, idempotencyKey);
+    String fingerprint = idempotencyKey == null ? null : fingerprint(request, idempotencyKey);
+    Reservation reservation = paymentsRepository.reserve(idempotencyKey, fingerprint,
+        () -> validator.validateExpiry(request),
+        () -> new Payment(UUID.randomUUID(), request.getCardTail(), request.getExpiryMonth(),
+            request.getExpiryYear(), currency, request.getAmount()));
+
+    if (!reservation.bankCallRequired()) {
+      return reservation.payment();
+    }
+    return submitToBank(reservation.payment(), request);
   }
 
-  private PaymentCurrency validate(PostPaymentRequest request) {
-    if (request.getCardNumber() == null || !CARD_NUMBER.matcher(request.getCardNumber()).matches()) {
-      throw new InvalidPaymentException("card_number must contain 14 to 19 digits");
+  private Payment submitToBank(Payment payment, PaymentRequest request) {
+    LOG.debug("Requesting bank authorization for payment {}", payment.getId());
+    Payment result;
+    try {
+      PaymentStatus status = bankClient.authorize(request)
+          ? PaymentStatus.AUTHORIZED : PaymentStatus.DECLINED;
+      result = payment.withStatus(status, null);
+    } catch (BankException ex) {
+      PaymentStatus status = ex.isNotSent() ? PaymentStatus.NOT_SENT : PaymentStatus.OUTCOME_UNKNOWN;
+      result = payment.withStatus(status, ex.getStatus());
+    } catch (RuntimeException ex) {
+      paymentsRepository.complete(
+          payment.withStatus(PaymentStatus.OUTCOME_UNKNOWN, HttpStatus.BAD_GATEWAY));
+      throw ex;
     }
+    paymentsRepository.complete(result);
+    LOG.debug("Stored payment {} with status {}", result.getId(), result.getStatus());
+    return result;
+  }
 
-    Integer month = request.getExpiryMonth();
-    Integer year = request.getExpiryYear();
-    if (month == null || month < 1 || month > 12) {
-      throw new InvalidPaymentException("expiry_month must be between 1 and 12");
+  private String fingerprint(PaymentRequest request, String idempotencyKey) {
+    try {
+      Mac mac = Mac.getInstance(FINGERPRINT_ALGORITHM);
+      mac.init(fingerprintKey);
+      mac.update(idempotencyKey.getBytes(StandardCharsets.US_ASCII));
+      mac.update((byte) 0);
+      for (int i = 0; i < request.getCardNumber().length(); i++) {
+        mac.update((byte) request.getCardNumber().charAt(i));
+      }
+      String metadata = "|" + request.getExpiryMonth() + "|" + request.getExpiryYear()
+          + "|" + request.getCurrency() + "|" + request.getAmount();
+      return Base64.getEncoder().encodeToString(
+          mac.doFinal(metadata.getBytes(StandardCharsets.US_ASCII)));
+    } catch (NoSuchAlgorithmException | InvalidKeyException ex) {
+      throw new IllegalStateException("Could not fingerprint payment request", ex);
     }
-    if (year == null || year < 1 || year > 9999) {
-      throw new InvalidPaymentException("expiry_year must be a year between 1 and 9999");
-    }
-    if (YearMonth.of(year, month).isBefore(YearMonth.now(clock))) {
-      throw new InvalidPaymentException("Card expiry has passed");
-    }
-    PaymentCurrency currency = SUPPORTED_CURRENCIES.stream()
-        .filter(value -> value.name().equals(request.getCurrency()))
-        .findFirst()
-        .orElseThrow(() -> new InvalidPaymentException("currency must be GBP, USD, or EUR"));
-    if (request.getAmount() == null || request.getAmount() <= 0) {
-      throw new InvalidPaymentException("amount must be a positive integer in minor units");
-    }
-    if (request.getCvv() == null || !CVV.matcher(request.getCvv()).matches()) {
-      throw new InvalidPaymentException("cvv must contain 3 or 4 digits");
-    }
-    return currency;
   }
 }

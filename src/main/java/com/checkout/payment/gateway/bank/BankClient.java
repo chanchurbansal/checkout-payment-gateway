@@ -1,11 +1,12 @@
 package com.checkout.payment.gateway.bank;
 
 import com.checkout.payment.gateway.exception.BankException;
-import com.checkout.payment.gateway.model.PostPaymentRequest;
+import com.checkout.payment.gateway.model.PaymentRequest;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.net.ConnectException;
 import java.net.SocketTimeoutException;
 import java.util.Locale;
 import org.springframework.http.HttpStatus;
@@ -27,7 +28,7 @@ public class BankClient {
     this.objectMapper = objectMapper;
   }
 
-  public boolean authorize(PostPaymentRequest request) {
+  public boolean authorize(PaymentRequest request) {
     String expiry = String.format(Locale.ROOT, "%02d/%04d",
         request.getExpiryMonth(), request.getExpiryYear());
     BankRequest bankRequest = new BankRequest(
@@ -54,6 +55,10 @@ public class BankClient {
     } catch (ResourceAccessException ex) {
       if (ex.contains(SocketTimeoutException.class)) {
         throw new BankException(HttpStatus.GATEWAY_TIMEOUT, "Acquiring bank timed out");
+      }
+      if (ex.contains(ConnectException.class)) {
+        throw new BankException(HttpStatus.SERVICE_UNAVAILABLE, "Could not connect to acquiring bank",
+            true);
       }
       throw unavailable();
     } catch (RestClientException | JsonProcessingException ex) {

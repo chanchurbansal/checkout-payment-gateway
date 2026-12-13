@@ -14,7 +14,7 @@ public class CommonExceptionHandler {
 
   @ExceptionHandler(EventProcessingException.class)
   public ResponseEntity<ErrorResponse> paymentNotFound() {
-    return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ErrorResponse("Page not found"));
+    return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ErrorResponse("PaymentID not found"));
   }
 
   @ExceptionHandler(InvalidPaymentException.class)
@@ -32,9 +32,9 @@ public class CommonExceptionHandler {
     return ResponseEntity.badRequest().body(new ErrorResponse("Invalid payment ID"));
   }
 
-  @ExceptionHandler(BankException.class)
-  public ResponseEntity<ErrorResponse> bankFailure(BankException ex) {
-    return ResponseEntity.status(ex.getStatus()).body(new ErrorResponse(ex.getMessage()));
+  @ExceptionHandler(IdempotencyConflictException.class)
+  public ResponseEntity<ErrorResponse> idempotencyConflict(IdempotencyConflictException ex) {
+    return ResponseEntity.status(HttpStatus.CONFLICT).body(new ErrorResponse(ex.getMessage()));
   }
 
   private ResponseEntity<RejectedPayment> rejected(String message) {
