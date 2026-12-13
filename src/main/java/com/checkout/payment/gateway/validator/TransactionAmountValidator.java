@@ -4,15 +4,18 @@ import com.checkout.payment.gateway.enums.PaymentCurrency;
 import com.checkout.payment.gateway.exception.InvalidPaymentException;
 import com.checkout.payment.gateway.model.PaymentRequestDto;
 import java.util.Set;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
 @Component
-class ValidationTransactionAmount {
+@Order(3)
+class TransactionAmountValidator implements AbstractValidator {
 
   private static final Set<PaymentCurrency> SUPPORTED_CURRENCIES =
       Set.of(PaymentCurrency.GBP, PaymentCurrency.USD, PaymentCurrency.EUR);
 
-  void validate(PaymentRequestDto request) {
+  @Override
+  public void validate(PaymentRequestDto request) {
     if (!isSupportedCurrency(request.getCurrency())) {
       throw new InvalidPaymentException("currency must be GBP, USD, or EUR");
     }

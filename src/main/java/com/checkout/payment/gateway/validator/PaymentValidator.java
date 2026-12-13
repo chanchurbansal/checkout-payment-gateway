@@ -1,25 +1,21 @@
 package com.checkout.payment.gateway.validator;
 
 import com.checkout.payment.gateway.model.PaymentRequestDto;
+import java.util.List;
 import org.springframework.stereotype.Component;
 
 @Component
 public class PaymentValidator {
 
-  private final ValidateCardData cardData;
-  private final ValidateCardExpiry cardExpiry;
-  private final ValidationTransactionAmount transactionAmount;
+  private final List<AbstractValidator> validators;
 
-  PaymentValidator(ValidateCardData cardData, ValidateCardExpiry cardExpiry,
-      ValidationTransactionAmount transactionAmount) {
-    this.cardData = cardData;
-    this.cardExpiry = cardExpiry;
-    this.transactionAmount = transactionAmount;
+  PaymentValidator(List<AbstractValidator> validators) {
+    this.validators = List.copyOf(validators);
   }
 
   public void validate(PaymentRequestDto request) {
-    cardData.validate(request);
-    cardExpiry.validate(request);
-    transactionAmount.validate(request);
+    for (AbstractValidator validator : validators) {
+      validator.validate(request);
+    }
   }
 }

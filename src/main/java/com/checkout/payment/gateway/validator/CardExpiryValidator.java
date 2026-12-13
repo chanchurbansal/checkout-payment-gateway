@@ -4,18 +4,21 @@ import com.checkout.payment.gateway.exception.InvalidPaymentException;
 import com.checkout.payment.gateway.model.PaymentRequestDto;
 import java.time.Clock;
 import java.time.YearMonth;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
 @Component
-class ValidateCardExpiry {
+@Order(2)
+class CardExpiryValidator implements AbstractValidator {
 
   private final Clock clock;
 
-  ValidateCardExpiry(Clock clock) {
+  CardExpiryValidator(Clock clock) {
     this.clock = clock;
   }
 
-  void validate(PaymentRequestDto request) {
+  @Override
+  public void validate(PaymentRequestDto request) {
     Integer month = request.getExpiryMonth();
     Integer year = request.getExpiryYear();
     if (month == null || month < 1 || month > 12) {
