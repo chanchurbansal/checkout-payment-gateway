@@ -3,7 +3,6 @@ package com.checkout.payment.gateway.service;
 import com.checkout.payment.gateway.bank.BankClient;
 import com.checkout.payment.gateway.bank.BankRequestDto;
 import com.checkout.payment.gateway.bank.BankResponseDto;
-import com.checkout.payment.gateway.enums.PaymentCurrency;
 import com.checkout.payment.gateway.enums.PaymentStatus;
 import com.checkout.payment.gateway.exception.BankException;
 import com.checkout.payment.gateway.exception.PaymentAuthorizationException;
@@ -43,7 +42,7 @@ public class PaymentGatewayService {
 
   public PaymentResponseDto processPayment(PaymentRequestDto request) {
     validator.validate(request);
-    PaymentCurrency currency = PaymentCurrency.fromString(request.getCurrency());
+    String currency = request.getCurrency().toUpperCase(Locale.ROOT);
     UUID id = UUID.randomUUID();
     paymentsRepository.save(new Payment(id, request.getCardTail(), request.getExpiryMonth(),
         request.getExpiryYear(), currency, request.getAmount()));
@@ -62,10 +61,10 @@ public class PaymentGatewayService {
     }
   }
 
-  private BankRequestDto toBankRequest(PaymentRequestDto request, PaymentCurrency currency) {
+  private BankRequestDto toBankRequest(PaymentRequestDto request, String currency) {
     String expiry = String.format(Locale.ROOT, "%02d/%04d",
         request.getExpiryMonth(), request.getExpiryYear());
     return new BankRequestDto(
-        request.getCardNumber(), expiry, currency.name(), request.getAmount(), request.getCvv());
+        request.getCardNumber(), expiry, currency, request.getAmount(), request.getCvv());
   }
 }

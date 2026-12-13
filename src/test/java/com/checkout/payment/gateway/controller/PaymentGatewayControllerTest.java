@@ -58,7 +58,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.web.client.RestTemplate;
 
-@SpringBootTest(properties = "logging.level.org.springframework.web=DEBUG")
+@SpringBootTest(properties = {
+    "logging.level.org.springframework.web=DEBUG",
+    "payments.supported-currencies=GBP,USD,cAd"
+})
 @AutoConfigureMockMvc
 @ExtendWith(OutputCaptureExtension.class)
 class PaymentGatewayControllerTest {
@@ -155,7 +158,7 @@ class PaymentGatewayControllerTest {
         Arguments.of("expiry_year", "null"),
         Arguments.of("expiry_year", "2029"),
         Arguments.of("currency", "null"),
-        Arguments.of("currency", "\"CAD\""),
+        Arguments.of("currency", "\"EUR\""),
         Arguments.of("amount", "null"),
         Arguments.of("amount", "0"),
         Arguments.of("amount", "-1"),
@@ -223,11 +226,49 @@ class PaymentGatewayControllerTest {
     mvc.perform(get("/v3/api-docs"))
         .andExpect(status().isOk())
         .andExpect(jsonPath(schema + ".card_number.writeOnly").value(true))
+        .andExpect(jsonPath(schema + ".cardNumber").doesNotExist())
         .andExpect(jsonPath(schema + ".cvv.writeOnly").value(true))
         .andExpect(jsonPath(schema + ".expiry_month").exists())
         .andExpect(jsonPath(schema + ".expiry_year").exists())
         .andExpect(jsonPath(schema + ".currency").exists())
         .andExpect(jsonPath(schema + ".amount").exists());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"CAD", "cad", "CaD"})
+  void normalizesConfiguredCurrencyForTheBankAndPaymentRecord(String currency) throws Exception {
+    bank.expect(requestTo("http://localhost:8080/payments"))
+        .andExpect(content().json("{\"currency\":\"CAD\"}"))
+        .andRespond(authorizedResponse());
+
+    String location = submit(VALID_REQUEST.replace("GBP", currency))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.currency").value("CAD"))
+        .andReturn().getResponse().getHeader("Location");
+    mvc.perform(get(location)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.currency").value("CAD"));
+  }
+
+  @Test
+  void documentsThePaymentApiResponseSchemas() throws Exception {
+    String post = "$.paths['/payment'].post";
+    String get = "$.paths['/payment/{id}'].get";
+    String jsonSchema = ".content['application/json'].schema['$ref']";
+
+    mvc.perform(get("/v3/api-docs")).andExpect(status().isOk())
+        .andExpect(jsonPath(post + ".summary").value("Submit a card payment"))
+        .andExpect(jsonPath(post + ".responses['201'].headers.Location").exists())
+        .andExpect(jsonPath(post + ".responses['400']" + jsonSchema)
+            .value("#/components/schemas/RejectedPayment"))
+        .andExpect(jsonPath(post + ".responses['502']" + jsonSchema)
+            .value("#/components/schemas/PaymentResponseDto"))
+        .andExpect(jsonPath(post + ".responses['503']").exists())
+        .andExpect(jsonPath(post + ".responses['504']").exists())
+        .andExpect(jsonPath(get + ".responses['200']" + jsonSchema)
+            .value("#/components/schemas/PaymentResponseDto"))
+        .andExpect(jsonPath(get + ".responses['400']" + jsonSchema)
+            .value("#/components/schemas/ErrorResponse"))
+        .andExpect(jsonPath(get + ".responses['404']").exists());
   }
 
   @Test

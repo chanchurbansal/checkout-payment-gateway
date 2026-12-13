@@ -7,15 +7,24 @@ import io.swagger.v3.oas.annotations.media.Schema;
 
 public final class PaymentRequestDto {
 
-  @Schema(name = "card_number", accessMode = Schema.AccessMode.WRITE_ONLY)
+  @Schema(name = "card_number", description = "Card number as a 14 to 19 digit string",
+      example = "222240534320007", accessMode = Schema.AccessMode.WRITE_ONLY,
+      requiredMode = Schema.RequiredMode.REQUIRED)
   private final String cardNumber;
-  @Schema(name = "expiry_month")
+  @Schema(name = "expiry_month", minimum = "1", maximum = "12", example = "4",
+      requiredMode = Schema.RequiredMode.REQUIRED)
   private final Integer expiryMonth;
-  @Schema(name = "expiry_year")
+  @Schema(name = "expiry_year", description = "Four-digit expiry year", example = "2099",
+      requiredMode = Schema.RequiredMode.REQUIRED)
   private final Integer expiryYear;
+  @Schema(description = "Case-insensitive ISO 4217 currency code enabled in the gateway configuration",
+      example = "GBP", requiredMode = Schema.RequiredMode.REQUIRED)
   private final String currency;
+  @Schema(description = "Positive integer amount in minor units", example = "1050", minimum = "1",
+      requiredMode = Schema.RequiredMode.REQUIRED)
   private final Long amount;
-  @Schema(accessMode = Schema.AccessMode.WRITE_ONLY)
+  @Schema(description = "Card verification code as a 3 or 4 digit string", example = "012",
+      accessMode = Schema.AccessMode.WRITE_ONLY, requiredMode = Schema.RequiredMode.REQUIRED)
   private final String cvv;
 
   @JsonCreator
@@ -34,6 +43,7 @@ public final class PaymentRequestDto {
     this.cvv = cvv;
   }
 
+  @JsonProperty(value = "card_number", access = JsonProperty.Access.WRITE_ONLY)
   public String getCardNumber() {
     return cardNumber;
   }

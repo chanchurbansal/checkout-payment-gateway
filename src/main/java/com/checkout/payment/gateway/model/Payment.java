@@ -1,6 +1,5 @@
 package com.checkout.payment.gateway.model;
 
-import com.checkout.payment.gateway.enums.PaymentCurrency;
 import com.checkout.payment.gateway.enums.PaymentStatus;
 import java.util.UUID;
 
@@ -11,16 +10,16 @@ public final class Payment {
   private final String cardTail;
   private final int expiryMonth;
   private final int expiryYear;
-  private final PaymentCurrency currency;
+  private final String currency;
   private final long amount;
 
   public Payment(UUID id, String cardTail, int expiryMonth, int expiryYear,
-      PaymentCurrency currency, long amount) {
+      String currency, long amount) {
     this(id, PaymentStatus.PENDING, cardTail, expiryMonth, expiryYear, currency, amount);
   }
 
   private Payment(UUID id, PaymentStatus status, String cardTail, int expiryMonth, int expiryYear,
-      PaymentCurrency currency, long amount) {
+      String currency, long amount) {
     this.id = id;
     this.status = status;
     this.cardTail = cardTail;
