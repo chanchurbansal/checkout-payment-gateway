@@ -1,7 +1,7 @@
 package com.checkout.payment.gateway.bank;
 
 import com.checkout.payment.gateway.exception.BankException;
-import com.checkout.payment.gateway.model.TokenizedPaymentRequest;
+import com.checkout.payment.gateway.model.PostPaymentRequest;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -21,24 +21,18 @@ public class BankClient {
 
   private final RestTemplate restTemplate;
   private final ObjectMapper objectMapper;
-  private final CardDataVault cardDataVault;
 
-  public BankClient(RestTemplate restTemplate, ObjectMapper objectMapper,
-      CardDataVault cardDataVault) {
+  public BankClient(RestTemplate restTemplate, ObjectMapper objectMapper) {
     this.restTemplate = restTemplate;
     this.objectMapper = objectMapper;
-    this.cardDataVault = cardDataVault;
   }
 
-  public boolean authorize(TokenizedPaymentRequest request) {
+  public boolean authorize(PostPaymentRequest request) {
     String expiry = String.format(Locale.ROOT, "%02d/%04d",
         request.getExpiryMonth(), request.getExpiryYear());
-    return cardDataVault.consumeForAuthorization(request.getCardToken(), request.getPaymentId(),
-        (cardNumber, cvv) -> submit(new BankRequest(
-            cardNumber, expiry, request.getCurrency().name(), request.getAmount(), cvv)));
-  }
+    BankRequest bankRequest = new BankRequest(
+        request.getCardNumber(), expiry, request.getCurrency(), request.getAmount(), request.getCvv());
 
-  private boolean submit(BankRequest bankRequest) {
     try {
       ResponseEntity<String> response =
           restTemplate.postForEntity("/payments", bankRequest, String.class);

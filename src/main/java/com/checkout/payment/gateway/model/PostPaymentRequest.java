@@ -1,4 +1,4 @@
-package com.checkout.payment.gateway.ingress;
+package com.checkout.payment.gateway.model;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -7,7 +7,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 public final class PostPaymentRequest {
 
   @Schema(name = "card_number", accessMode = Schema.AccessMode.WRITE_ONLY)
-  private String cardNumber;
+  private final String cardNumber;
   @Schema(name = "expiry_month")
   private final Integer expiryMonth;
   @Schema(name = "expiry_year")
@@ -15,7 +15,7 @@ public final class PostPaymentRequest {
   private final String currency;
   private final Long amount;
   @Schema(accessMode = Schema.AccessMode.WRITE_ONLY)
-  private String cvv;
+  private final String cvv;
 
   @JsonCreator
   public PostPaymentRequest(
@@ -33,32 +33,28 @@ public final class PostPaymentRequest {
     this.cvv = cvv;
   }
 
-  String getCardNumber() {
+  public String getCardNumber() {
     return cardNumber;
   }
 
-  Integer getExpiryMonth() {
+  public Integer getExpiryMonth() {
     return expiryMonth;
   }
 
-  Integer getExpiryYear() {
+  public Integer getExpiryYear() {
     return expiryYear;
   }
 
-  String getCurrency() {
+  public String getCurrency() {
     return currency;
   }
 
-  Long getAmount() {
+  public Long getAmount() {
     return amount;
   }
 
-  String getCvv() {
+  public String getCvv() {
     return cvv;
   }
 
-  void clearCardData() {
-    cardNumber = null;
-    cvv = null;
-  }
 }

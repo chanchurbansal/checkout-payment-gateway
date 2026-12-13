@@ -62,18 +62,8 @@ Retrieve the payment with `curl -i http://localhost:8090/payment/<id>`, using th
 - Card number and CVV are digit strings of 14–19 and 3–4 characters, respectively. The last four card digits are also a string so leading zeroes are preserved.
 - Expiry month and year are integers. Cards are valid through the end of their expiry month in UTC.
 - The API accepts uppercase `GBP`, `USD`, or `EUR`. Amounts are positive integers in minor units within the Java `long` range. For example, 1050 represents GBP 10.50.
-- The gateway calls the bank only after validation and stores authorized and declined payments in a thread-safe in-memory repository. Restarting the gateway clears that data.
+- The gateway calls the bank only after validation and stores authorized and declined payments in a thread-safe in-memory repository. Restarting the gateway clears that data. Full card numbers and CVVs pass through the request and bank client and are excluded from stored payment records, responses, and application logs.
 - The bank client has a two-second connection timeout and a five-second read timeout. The gateway does not retry a failed authorization automatically because the bank may already have received it.
-
-## Card data vault
-
-1. The ingress validates the request, extracts the last four digits, then hands the full card number and CVV to the vault. It clears the request model’s references to both values and passes an opaque token and payment metadata to the service.
-2. The vault keeps only AES-256-GCM ciphertext, a fresh 96-bit nonce, and the payment ID in a process-local map keyed by token. It generates the encryption key at startup and keeps it in memory.
-3. The bank client consumes the token atomically before decryption. The token cannot be reused. The raw fields are reconstructed solely to send the authorization request, and the ingress discards any unused entry when the request ends. The vault never retains CVV after authorization, consistent with [PCI SSC guidance](https://www.pcisecuritystandards.org/faqs/1280/).
-
-The `payment.card.audit` logger records vault storage, access requests, consumption, discards, and failures. Each event carries the gateway payment ID. Audit events exclude tokens, card numbers, CVVs, and ciphertext. The logs use the application’s normal sink.
-
-The simulator uses local HTTP. Raw fields still exist transiently in process memory during HTTP decoding and bank request serialization. The in-memory key and standard application log sink are intended for this exercise. A production deployment would require TLS, managed keys, protected audit storage, and a PCI DSS assessment.
 
 ## Tests
 
@@ -81,4 +71,4 @@ The simulator uses local HTTP. Raw fields still exist transiently in process mem
 ./gradlew test
 ```
 
-The tests run without Docker. They exercise the HTTP endpoints, verify the bank request, and check validation, retrieval, masking, and bank failures against a stubbed bank. Vault tests also verify ciphertext authentication, one-time consumption, cleanup, and audit output.
+The tests run without Docker. They exercise the HTTP endpoints, verify the bank request, and check validation, retrieval, masking, and bank failures against a stubbed bank.

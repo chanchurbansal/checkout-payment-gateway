@@ -244,7 +244,6 @@ class PaymentGatewayControllerTest {
         .andExpect(jsonPath("$.card_number").doesNotExist())
         .andExpect(jsonPath("$.cardNumber").doesNotExist())
         .andExpect(jsonPath("$.cvv").doesNotExist())
-        .andExpect(jsonPath("$.cardToken").doesNotExist())
         .andExpect(jsonPath("$.authorization_code").doesNotExist());
   }
 
