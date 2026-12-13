@@ -1,5 +1,6 @@
 package com.checkout.payment.gateway.controller;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -25,6 +26,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -35,6 +37,8 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.mock.mockito.SpyBean;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpMethod;
@@ -46,8 +50,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.web.client.RestTemplate;
 
-@SpringBootTest
+@SpringBootTest(properties = "logging.level.org.springframework.web=DEBUG")
 @AutoConfigureMockMvc
+@ExtendWith(OutputCaptureExtension.class)
 class PaymentGatewayControllerTest {
 
   private static final String VALID_REQUEST = """
@@ -188,6 +193,29 @@ class PaymentGatewayControllerTest {
   }
 
   @Test
+  void malformedPaymentDoesNotLogInputAtDebugLevel(CapturedOutput output) throws Exception {
+    String sensitiveValue = "MALFORMED_PAYMENT_VALUE";
+    submit("{\"cvv\":" + sensitiveValue + "}")
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.status").value("Rejected"));
+
+    assertThat(output.getAll()).doesNotContain(sensitiveValue);
+  }
+
+  @Test
+  void documentsWriteOnlyCardFields() throws Exception {
+    String schema = "$.components.schemas.PostPaymentRequest.properties";
+    mvc.perform(get("/v3/api-docs"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath(schema + ".card_number.writeOnly").value(true))
+        .andExpect(jsonPath(schema + ".cvv.writeOnly").value(true))
+        .andExpect(jsonPath(schema + ".expiry_month").exists())
+        .andExpect(jsonPath(schema + ".expiry_year").exists())
+        .andExpect(jsonPath(schema + ".currency").exists())
+        .andExpect(jsonPath(schema + ".amount").exists());
+  }
+
+  @Test
   void returns404ForUnknownPayment() throws Exception {
     mvc.perform(get("/payment/" + UUID.randomUUID()))
         .andExpect(status().isNotFound())
@@ -216,6 +244,7 @@ class PaymentGatewayControllerTest {
         .andExpect(jsonPath("$.card_number").doesNotExist())
         .andExpect(jsonPath("$.cardNumber").doesNotExist())
         .andExpect(jsonPath("$.cvv").doesNotExist())
+        .andExpect(jsonPath("$.cardToken").doesNotExist())
         .andExpect(jsonPath("$.authorization_code").doesNotExist());
   }
 

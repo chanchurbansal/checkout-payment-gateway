@@ -1,7 +1,7 @@
 package com.checkout.payment.gateway.bank;
 
 import com.checkout.payment.gateway.exception.BankException;
-import com.checkout.payment.gateway.model.PostPaymentRequest;
+import com.checkout.payment.gateway.model.TokenizedPaymentRequest;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -21,18 +21,24 @@ public class BankClient {
 
   private final RestTemplate restTemplate;
   private final ObjectMapper objectMapper;
+  private final CardDataVault cardDataVault;
 
-  public BankClient(RestTemplate restTemplate, ObjectMapper objectMapper) {
+  public BankClient(RestTemplate restTemplate, ObjectMapper objectMapper,
+      CardDataVault cardDataVault) {
     this.restTemplate = restTemplate;
     this.objectMapper = objectMapper;
+    this.cardDataVault = cardDataVault;
   }
 
-  public boolean authorize(PostPaymentRequest request) {
+  public boolean authorize(TokenizedPaymentRequest request) {
     String expiry = String.format(Locale.ROOT, "%02d/%04d",
-        request.expiryMonth(), request.expiryYear());
-    BankRequest bankRequest = new BankRequest(
-        request.cardNumber(), expiry, request.currency(), request.amount(), request.cvv());
+        request.getExpiryMonth(), request.getExpiryYear());
+    return cardDataVault.consumeForAuthorization(request.getCardToken(), request.getPaymentId(),
+        (cardNumber, cvv) -> submit(new BankRequest(
+            cardNumber, expiry, request.getCurrency().name(), request.getAmount(), cvv)));
+  }
 
+  private boolean submit(BankRequest bankRequest) {
     try {
       ResponseEntity<String> response =
           restTemplate.postForEntity("/payments", bankRequest, String.class);
@@ -69,16 +75,26 @@ public class BankClient {
     return new BankException(HttpStatus.BAD_GATEWAY, "Unexpected response from acquiring bank");
   }
 
-  private record BankRequest(
-      @JsonProperty("card_number") String cardNumber,
-      @JsonProperty("expiry_date") String expiryDate,
-      String currency,
-      long amount,
-      String cvv) {
+  private static final class BankRequest {
 
-    @Override
-    public String toString() {
-      return "BankRequest";
+    @JsonProperty("card_number")
+    private final String cardNumber;
+    @JsonProperty("expiry_date")
+    private final String expiryDate;
+    @JsonProperty
+    private final String currency;
+    @JsonProperty
+    private final long amount;
+    @JsonProperty
+    private final String cvv;
+
+    private BankRequest(String cardNumber, String expiryDate, String currency, long amount,
+        String cvv) {
+      this.cardNumber = cardNumber;
+      this.expiryDate = expiryDate;
+      this.currency = currency;
+      this.amount = amount;
+      this.cvv = cvv;
     }
   }
 }

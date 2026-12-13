@@ -1,6 +1,7 @@
 package com.checkout.payment.gateway.controller;
 
-import com.checkout.payment.gateway.model.PostPaymentRequest;
+import com.checkout.payment.gateway.ingress.PaymentIngress;
+import com.checkout.payment.gateway.ingress.PostPaymentRequest;
 import com.checkout.payment.gateway.model.PostPaymentResponse;
 import com.checkout.payment.gateway.service.PaymentGatewayService;
 import java.net.URI;
@@ -17,16 +18,19 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/payment")
 public class PaymentGatewayController {
 
+  private final PaymentIngress paymentIngress;
   private final PaymentGatewayService paymentGatewayService;
 
-  public PaymentGatewayController(PaymentGatewayService paymentGatewayService) {
+  public PaymentGatewayController(PaymentIngress paymentIngress,
+      PaymentGatewayService paymentGatewayService) {
+    this.paymentIngress = paymentIngress;
     this.paymentGatewayService = paymentGatewayService;
   }
 
   @PostMapping
   public ResponseEntity<PostPaymentResponse> postPayment(@RequestBody PostPaymentRequest request) {
-    PostPaymentResponse payment = paymentGatewayService.processPayment(request);
-    return ResponseEntity.created(URI.create("/payment/" + payment.id())).body(payment);
+    PostPaymentResponse payment = paymentIngress.process(request);
+    return ResponseEntity.created(URI.create("/payment/" + payment.getId())).body(payment);
   }
 
   @GetMapping("/{id}")

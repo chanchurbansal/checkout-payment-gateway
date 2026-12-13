@@ -41,6 +41,22 @@ public class CommonExceptionHandler {
     return ResponseEntity.badRequest().body(new RejectedPayment(PaymentStatus.REJECTED, message));
   }
 
-  public record RejectedPayment(PaymentStatus status, String message) {
+  public static final class RejectedPayment {
+
+    private final PaymentStatus status;
+    private final String message;
+
+    private RejectedPayment(PaymentStatus status, String message) {
+      this.status = status;
+      this.message = message;
+    }
+
+    public PaymentStatus getStatus() {
+      return status;
+    }
+
+    public String getMessage() {
+      return message;
+    }
   }
 }

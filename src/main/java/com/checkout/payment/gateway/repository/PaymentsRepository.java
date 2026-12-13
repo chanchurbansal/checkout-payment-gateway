@@ -13,7 +13,7 @@ public class PaymentsRepository {
   private final ConcurrentMap<UUID, PostPaymentResponse> payments = new ConcurrentHashMap<>();
 
   public void add(PostPaymentResponse payment) {
-    payments.put(payment.id(), payment);
+    payments.put(payment.getId(), payment);
   }
 
   public Optional<PostPaymentResponse> get(UUID id) {
