@@ -44,7 +44,7 @@ The gateway returns `201 Created` with a `Location` header such as `/payment/3f4
 }
 ```
 
-Retrieve the payment with `curl -i http://localhost:8090/payment/<id>`, using the ID from the POST response.
+Retrieve the payment with `curl -i http://localhost:8090/payment/<id>`, using the ID from the POST response. Payment IDs use the standard hyphenated UUID v4 format. Uppercase and lowercase hexadecimal digits are accepted.
 
 | Request or bank outcome | HTTP response | Payment status |
 | --- | --- | --- |
@@ -54,13 +54,21 @@ Retrieve the payment with `curl -i http://localhost:8090/payment/<id>`, using th
 | Bank unavailable, including a card ending in 0 | `503 Service Unavailable` | `OutcomeUnknown` |
 | Bank request times out | `504 Gateway Timeout` | `OutcomeUnknown` |
 | Bank returns an unexpected status or body | `502 Bad Gateway` | `OutcomeUnknown` |
-| GET with a known ID | `200 OK` | Stored payment status |
-| GET with an unknown or malformed ID | `404 Not Found` or `400 Bad Request`, respectively | None |
+| GET with a known UUID v4 | `200 OK` | `Authorized`, `Declined`, `Pending`, or `OutcomeUnknown` |
+| GET with an unknown UUID v4 | `404 Not Found` | None |
+| GET with an ID outside the UUID v4 format | `400 Bad Request` | None |
+
+### Additional GET statuses
+
+The assignment lists `Authorized` and `Declined` for payment retrieval. This implementation also exposes two statuses because it saves the payment before calling the bank. [Assignment retrieval requirements](https://github.com/cko-recruitment/#retrieving-a-payments-details)
+
+- `Pending` means the bank call has yet to complete. A lookup can show this status while authorization is in progress.
+- `OutcomeUnknown` means the bank call ended without a confirmed decision, for example after a timeout. The payment stays retrievable so the merchant can distinguish an unresolved attempt from a bank decline.
 
 ## Validation and storage
 
 - Card number and CVV are digit strings of 14–19 and 3–4 characters, respectively. The last four card digits are also a string so leading zeroes are preserved.
-- Expiry month and year are integers. Cards are valid through the end of their expiry month in UTC.
+- Expiry month and year are integers. The expiry month may be the current month because a card remains valid through the end of that month in UTC.
 - The API accepts uppercase `GBP`, `USD`, or `EUR`. Amounts are positive integers in minor units within the Java `long` range. For example, 1050 represents GBP 10.50.
 - After validation, the gateway stores a payment ID, masked card details, and status `Pending` in memory before calling the bank. Each valid POST starts a new payment. The gateway updates the stored status when the bank responds. Bank failures return the payment ID and `Location` so the caller can retrieve the `OutcomeUnknown` payment. Full card numbers and CVVs pass through the request and bank client and are excluded from stored payment records, responses, and application logs.
 - The bank client has a two-second connection timeout and a five-second read timeout. The gateway does not retry a failed authorization automatically because the bank may already have received it.

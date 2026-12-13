@@ -9,7 +9,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
-import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 @RestControllerAdvice
 public class CommonExceptionHandler {
@@ -29,9 +28,9 @@ public class CommonExceptionHandler {
     return rejected("Invalid payment JSON or field type");
   }
 
-  @ExceptionHandler(MethodArgumentTypeMismatchException.class)
-  public ResponseEntity<ErrorResponse> invalidPaymentId() {
-    return ResponseEntity.badRequest().body(new ErrorResponse("Invalid payment ID"));
+  @ExceptionHandler(InvalidPaymentIdException.class)
+  public ResponseEntity<ErrorResponse> invalidPaymentId(InvalidPaymentIdException ex) {
+    return ResponseEntity.badRequest().body(new ErrorResponse(ex.getMessage()));
   }
 
   @ExceptionHandler(PaymentAuthorizationException.class)

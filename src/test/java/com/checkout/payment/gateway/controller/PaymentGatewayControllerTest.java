@@ -22,6 +22,7 @@ import java.net.SocketTimeoutException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -96,7 +97,7 @@ class PaymentGatewayControllerTest {
 
   @ParameterizedTest
   @CsvSource({"7, true, Authorized", "8, false, Declined"})
-  void createsAndRetrievesPayment(String digit, boolean authorized, String paymentStatus)
+  void createsAndRetrievesPaymentExpiringThisMonth(String digit, boolean authorized, String paymentStatus)
       throws Exception {
     bank.expect(requestTo("http://localhost:8080/payments"))
         .andExpect(method(HttpMethod.POST))
@@ -118,9 +119,13 @@ class PaymentGatewayControllerTest {
         .andExpect(header().exists("Location")), paymentStatus, digit)
         .andReturn().getResponse().getHeader("Location");
 
-    String id = UUID.fromString(location.substring("/payment/".length())).toString();
+    UUID id = UUID.fromString(location.substring("/payment/".length()));
+    assertThat(id.version()).isEqualTo(4);
     assertPayment(mvc.perform(get(location)).andExpect(status().isOk()), paymentStatus, digit)
-        .andExpect(jsonPath("$.id").value(id));
+        .andExpect(jsonPath("$.id").value(id.toString()));
+    mvc.perform(get("/payment/" + id.toString().toUpperCase(Locale.ROOT)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.id").value(id.toString()));
   }
 
   @ParameterizedTest
@@ -232,9 +237,15 @@ class PaymentGatewayControllerTest {
         .andExpect(jsonPath("$.message").value("PaymentID not found"));
   }
 
-  @Test
-  void returns400ForMalformedId() throws Exception {
-    mvc.perform(get("/payment/invalid"))
+  @ParameterizedTest
+  @ValueSource(strings = {
+      "invalid",
+      "1-1-4-8-1",
+      "3f4cb106-17fb-1a18-bbe0-333de48696b9",
+      "3f4cb106-17fb-4a18-7be0-333de48696b9"
+  })
+  void returns400ForIdOutsideUuidV4Format(String id) throws Exception {
+    mvc.perform(get("/payment/" + id))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.message").value("Invalid payment ID"));
   }
