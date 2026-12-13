@@ -17,7 +17,7 @@ public final class PaymentRequestDto {
   @Schema(name = "expiry_year", description = "Four-digit expiry year", example = "2099",
       requiredMode = Schema.RequiredMode.REQUIRED)
   private final Integer expiryYear;
-  @Schema(description = "ISO 4217 currency code enabled in the gateway configuration",
+  @Schema(description = "Case-insensitive ISO 4217 currency code enabled in the gateway configuration",
       example = "GBP", requiredMode = Schema.RequiredMode.REQUIRED)
   private final String currency;
   @Schema(description = "Positive integer amount in minor units", example = "1050", minimum = "1",

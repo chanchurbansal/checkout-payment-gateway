@@ -60,7 +60,7 @@ import org.springframework.web.client.RestTemplate;
 
 @SpringBootTest(properties = {
     "logging.level.org.springframework.web=DEBUG",
-    "payments.supported-currencies=GBP,USD,CAD"
+    "payments.supported-currencies=GBP,USD,cAd"
 })
 @AutoConfigureMockMvc
 @ExtendWith(OutputCaptureExtension.class)
@@ -234,13 +234,14 @@ class PaymentGatewayControllerTest {
         .andExpect(jsonPath(schema + ".amount").exists());
   }
 
-  @Test
-  void usesCurrencyConfiguredOutsideTheDefaultList() throws Exception {
+  @ParameterizedTest
+  @ValueSource(strings = {"CAD", "cad", "CaD"})
+  void normalizesConfiguredCurrencyForTheBankAndPaymentRecord(String currency) throws Exception {
     bank.expect(requestTo("http://localhost:8080/payments"))
         .andExpect(content().json("{\"currency\":\"CAD\"}"))
         .andRespond(authorizedResponse());
 
-    String location = submit(VALID_REQUEST.replace("GBP", "CAD"))
+    String location = submit(VALID_REQUEST.replace("GBP", currency))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.currency").value("CAD"))
         .andReturn().getResponse().getHeader("Location");

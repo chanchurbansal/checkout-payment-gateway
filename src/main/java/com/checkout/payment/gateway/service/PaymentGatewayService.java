@@ -42,7 +42,7 @@ public class PaymentGatewayService {
 
   public PaymentResponseDto processPayment(PaymentRequestDto request) {
     validator.validate(request);
-    String currency = request.getCurrency();
+    String currency = request.getCurrency().toUpperCase(Locale.ROOT);
     UUID id = UUID.randomUUID();
     paymentsRepository.save(new Payment(id, request.getCardTail(), request.getExpiryMonth(),
         request.getExpiryYear(), currency, request.getAmount()));

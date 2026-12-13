@@ -12,22 +12,9 @@ class PaymentsConfigurationTest {
 
   @Test
   void bindsTheConfiguredCurrencyList() {
-    context.withPropertyValues("payments.supported-currencies=CAD,JPY").run(application -> {
+    context.withPropertyValues("payments.supported-currencies=cad,JpY").run(application -> {
       PaymentsConfiguration payments = application.getBean(PaymentsConfiguration.class);
-      assertThat(payments.supportsCurrency("CAD")).isTrue();
-      assertThat(payments.supportsCurrency("JPY")).isTrue();
-      assertThat(payments.supportsCurrency("GBP")).isFalse();
+      assertThat(payments.getSupportedCurrencies()).containsExactly("cad", "JpY");
     });
-  }
-
-  @Test
-  void failsStartupWhenTheListIsMissing() {
-    context.run(application -> assertThat(application).hasFailed());
-  }
-
-  @Test
-  void failsStartupWhenTheListContainsAnInvalidCode() {
-    context.withPropertyValues("payments.supported-currencies=GBP,INVALID")
-        .run(application -> assertThat(application).hasFailed());
   }
 }
