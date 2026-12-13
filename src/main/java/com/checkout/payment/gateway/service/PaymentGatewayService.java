@@ -12,6 +12,7 @@ import com.checkout.payment.gateway.model.Payment;
 import com.checkout.payment.gateway.model.PaymentRequestDto;
 import com.checkout.payment.gateway.model.PaymentResponseDto;
 import com.checkout.payment.gateway.repository.PaymentsRepository;
+import com.checkout.payment.gateway.validator.PaymentValidator;
 import java.util.Locale;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -41,7 +42,8 @@ public class PaymentGatewayService {
   }
 
   public PaymentResponseDto processPayment(PaymentRequestDto request) {
-    PaymentCurrency currency = validator.validate(request);
+    validator.validate(request);
+    PaymentCurrency currency = PaymentCurrency.fromString(request.getCurrency());
     UUID id = UUID.randomUUID();
     paymentsRepository.save(new Payment(id, request.getCardTail(), request.getExpiryMonth(),
         request.getExpiryYear(), currency, request.getAmount()));
