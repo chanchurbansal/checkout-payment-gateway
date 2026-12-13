@@ -6,8 +6,7 @@ public enum PaymentStatus {
   AUTHORIZED("Authorized"),
   DECLINED("Declined"),
   REJECTED("Rejected"),
-  PROCESSING("Processing"),
-  NOT_SENT("NotSent"),
+  PENDING("Pending"),
   OUTCOME_UNKNOWN("OutcomeUnknown");
 
   private final String name;

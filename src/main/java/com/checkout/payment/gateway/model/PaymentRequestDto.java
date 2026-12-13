@@ -5,7 +5,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 
-public final class PaymentRequest {
+public final class PaymentRequestDto {
 
   @Schema(name = "card_number", accessMode = Schema.AccessMode.WRITE_ONLY)
   private final String cardNumber;
@@ -19,7 +19,7 @@ public final class PaymentRequest {
   private final String cvv;
 
   @JsonCreator
-  public PaymentRequest(
+  public PaymentRequestDto(
       @JsonProperty(value = "card_number", access = JsonProperty.Access.WRITE_ONLY) String cardNumber,
       @JsonProperty("expiry_month") Integer expiryMonth,
       @JsonProperty("expiry_year") Integer expiryYear,
@@ -66,6 +66,6 @@ public final class PaymentRequest {
 
   @Override
   public String toString() {
-    return "PaymentRequest";
+    return "PaymentRequestDto";
   }
 }

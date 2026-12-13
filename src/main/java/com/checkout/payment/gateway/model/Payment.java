@@ -3,7 +3,6 @@ package com.checkout.payment.gateway.model;
 import com.checkout.payment.gateway.enums.PaymentCurrency;
 import com.checkout.payment.gateway.enums.PaymentStatus;
 import java.util.UUID;
-import org.springframework.http.HttpStatus;
 
 public final class Payment {
 
@@ -14,15 +13,14 @@ public final class Payment {
   private final int expiryYear;
   private final PaymentCurrency currency;
   private final long amount;
-  private final HttpStatus bankFailureStatus;
 
   public Payment(UUID id, String cardTail, int expiryMonth, int expiryYear,
       PaymentCurrency currency, long amount) {
-    this(id, PaymentStatus.PROCESSING, cardTail, expiryMonth, expiryYear, currency, amount, null);
+    this(id, PaymentStatus.PENDING, cardTail, expiryMonth, expiryYear, currency, amount);
   }
 
   private Payment(UUID id, PaymentStatus status, String cardTail, int expiryMonth, int expiryYear,
-      PaymentCurrency currency, long amount, HttpStatus bankFailureStatus) {
+      PaymentCurrency currency, long amount) {
     this.id = id;
     this.status = status;
     this.cardTail = cardTail;
@@ -30,7 +28,6 @@ public final class Payment {
     this.expiryYear = expiryYear;
     this.currency = currency;
     this.amount = amount;
-    this.bankFailureStatus = bankFailureStatus;
   }
 
   public UUID getId() {
@@ -41,16 +38,11 @@ public final class Payment {
     return status;
   }
 
-  public HttpStatus getBankFailureStatus() {
-    return bankFailureStatus;
+  public Payment withStatus(PaymentStatus status) {
+    return new Payment(id, status, cardTail, expiryMonth, expiryYear, currency, amount);
   }
 
-  public Payment withStatus(PaymentStatus status, HttpStatus bankFailureStatus) {
-    return new Payment(id, status, cardTail, expiryMonth, expiryYear, currency, amount,
-        bankFailureStatus);
-  }
-
-  public PaymentResponse toResponse() {
-    return new PaymentResponse(id, status, cardTail, expiryMonth, expiryYear, currency, amount);
+  public PaymentResponseDto toResponse() {
+    return new PaymentResponseDto(id, status, cardTail, expiryMonth, expiryYear, currency, amount);
   }
 }

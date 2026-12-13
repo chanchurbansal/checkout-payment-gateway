@@ -2,6 +2,8 @@ package com.checkout.payment.gateway.exception;
 
 import com.checkout.payment.gateway.enums.PaymentStatus;
 import com.checkout.payment.gateway.model.ErrorResponse;
+import com.checkout.payment.gateway.model.PaymentResponseDto;
+import java.net.URI;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -32,9 +34,12 @@ public class CommonExceptionHandler {
     return ResponseEntity.badRequest().body(new ErrorResponse("Invalid payment ID"));
   }
 
-  @ExceptionHandler(IdempotencyConflictException.class)
-  public ResponseEntity<ErrorResponse> idempotencyConflict(IdempotencyConflictException ex) {
-    return ResponseEntity.status(HttpStatus.CONFLICT).body(new ErrorResponse(ex.getMessage()));
+  @ExceptionHandler(PaymentAuthorizationException.class)
+  public ResponseEntity<PaymentResponseDto> bankFailure(PaymentAuthorizationException ex) {
+    PaymentResponseDto payment = ex.getPayment();
+    return ResponseEntity.status(ex.getStatus())
+        .location(URI.create("/payment/" + payment.getId()))
+        .body(payment);
   }
 
   private ResponseEntity<RejectedPayment> rejected(String message) {
