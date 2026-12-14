@@ -23,6 +23,7 @@ import com.checkout.payment.gateway.model.PaymentResponseDto;
 import com.checkout.payment.gateway.repository.PaymentsRepository;
 import com.checkout.payment.gateway.validator.PaymentValidator;
 import com.fasterxml.jackson.databind.node.BooleanNode;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -36,7 +37,9 @@ class PaymentGatewayServiceTest {
   private final BankClient bank = mock(BankClient.class);
   private final PaymentsRepository repository = mock(PaymentsRepository.class);
   private final PaymentValidator validator = mock(PaymentValidator.class);
-  private final PaymentGatewayService service = new PaymentGatewayService(repository, bank, validator);
+  private final SimpleMeterRegistry metrics = new SimpleMeterRegistry();
+  private final PaymentGatewayService service =
+      new PaymentGatewayService(repository, bank, validator, metrics);
   private final PaymentRequestDto request =
       new PaymentRequestDto("222240534320007", 4, 2030, "CAD", 1050L, "012");
 
@@ -59,6 +62,10 @@ class PaymentGatewayServiceTest {
     assertThat(pending.getValue().getStatus()).isEqualTo(PaymentStatus.PENDING);
     assertThat(response.getId()).isEqualTo(pending.getValue().getId());
     assertThat(response.getStatus()).isEqualTo(status);
+    assertThat(metrics.get("payments.processed").tag("status", status.getName()).counter().count())
+        .isEqualTo(1);
+    assertThat(metrics.get("bank.authorization.duration").timer().count()).isEqualTo(1);
+    assertThat(metrics.find("bank.authorization.errors").counter()).isNull();
     assertThat(response.getCurrency()).isEqualTo("CAD");
   }
 
@@ -86,6 +93,11 @@ class PaymentGatewayServiceTest {
           assertThat(failure.getCause()).isSameAs(timeout);
         });
 
+    assertThat(metrics.get("payments.processed").tag("status", "OutcomeUnknown").counter().count())
+        .isEqualTo(1);
+    assertThat(metrics.get("bank.authorization.errors").tag("status", "504").counter().count())
+        .isEqualTo(1);
+    assertThat(metrics.get("bank.authorization.duration").timer().count()).isEqualTo(1);
     InOrder order = inOrder(repository, bank);
     ArgumentCaptor<Payment> pending = ArgumentCaptor.forClass(Payment.class);
     order.verify(repository).save(pending.capture());

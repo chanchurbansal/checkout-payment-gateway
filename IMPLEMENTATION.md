@@ -92,3 +92,25 @@ The tests run without Docker. They exercise the HTTP endpoints, verify the bank 
 | Bank credentials and encryption keys | Use TLS for the bank connection, manage and rotate bank credentials in a secrets manager, and manage encryption keys separately through a key management service. |
 | Rate limiting | Apply per-merchant request limits and return `429 Too Many Requests` when a caller exceeds its limit. |
 | Audit logging and PCI DSS | Record access to cardholder data and security-relevant actions without logging card numbers or CVVs. Protect audit logs from tampering, control access, and define retention and review procedures. The simulator exercise does not assess PCI DSS compliance. [PCI DSS overview](https://www.pcisecuritystandards.org/standards/pci-dss/) |
+
+## Logs and metrics
+
+The gateway writes JSON to stdout. Match the response header `X-Request-ID` to
+`request_id` in the logs. Authorization events include `payment_id` and
+`payment_status`. Decisions log at INFO, rejected submissions at WARN, and
+bank failures at ERROR with the gateway HTTP status. The `stack_trace` field
+includes exception types and stack frames for each cause. Bank failure traces
+omit exception messages because they may contain raw response data.
+
+Spring Boot Actuator exposes metrics on loopback at
+`http://127.0.0.1:8091/actuator/metrics`. Append a metric name to inspect it.
+All four custom metrics and their tag values start at zero on each restart.
+Spring registers HTTP request metrics as requests arrive.
+
+| Metric | Measurement |
+| --- | --- |
+| `payments.processed` | Count by status (Authorized, Declined, OutcomeUnknown) |
+| `payments.rejected` | Count by reason (validation or malformed) |
+| `bank.authorization.duration` | Bank call count and duration, including failures |
+| `bank.authorization.errors` | Count by gateway HTTP status (502, 503, 504) |
+| `http.server.requests` | HTTP request count and duration by route, method and status |

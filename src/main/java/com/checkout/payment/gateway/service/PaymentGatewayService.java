@@ -7,11 +7,13 @@ import com.checkout.payment.gateway.enums.PaymentStatus;
 import com.checkout.payment.gateway.exception.BankException;
 import com.checkout.payment.gateway.exception.PaymentAuthorizationException;
 import com.checkout.payment.gateway.exception.PaymentNotFoundException;
+import com.checkout.payment.gateway.metrics.MetricsBinder;
 import com.checkout.payment.gateway.model.Payment;
 import com.checkout.payment.gateway.model.PaymentRequestDto;
 import com.checkout.payment.gateway.model.PaymentResponseDto;
 import com.checkout.payment.gateway.repository.PaymentsRepository;
 import com.checkout.payment.gateway.validator.PaymentValidator;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.util.Locale;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -26,16 +28,18 @@ public class PaymentGatewayService {
   private final PaymentsRepository paymentsRepository;
   private final BankClient bankClient;
   private final PaymentValidator validator;
+  private final MeterRegistry metrics;
 
   public PaymentGatewayService(PaymentsRepository paymentsRepository, BankClient bankClient,
-      PaymentValidator validator) {
+      PaymentValidator validator, MeterRegistry metrics) {
     this.paymentsRepository = paymentsRepository;
     this.bankClient = bankClient;
     this.validator = validator;
+    this.metrics = metrics;
   }
 
   public PaymentResponseDto getPayment(UUID id) {
-    LOG.debug("Looking up payment {}", id);
+    LOG.atDebug().addKeyValue("payment_id", id).log("Looking up payment");
     return paymentsRepository.get(id).map(Payment::toResponse)
         .orElseThrow(PaymentNotFoundException::new);
   }
@@ -47,18 +51,31 @@ public class PaymentGatewayService {
     paymentsRepository.save(new Payment(id, request.getCardTail(), request.getExpiryMonth(),
         request.getExpiryYear(), currency, request.getAmount()));
 
-    LOG.debug("Requesting bank authorization for payment {}", id);
+    BankRequestDto bankRequest = toBankRequest(request, currency);
     try {
-      BankResponseDto decision = bankClient.authorize(toBankRequest(request, currency));
+      BankResponseDto decision = metrics.timer(MetricsBinder.BANK_DURATION)
+          .record(() -> bankClient.authorize(bankRequest));
       PaymentStatus status = decision.isAuthorized() ? PaymentStatus.AUTHORIZED : PaymentStatus.DECLINED;
       Payment payment = paymentsRepository.updateStatus(id, status);
-      LOG.debug("Stored payment {} with status {}", id, status);
+      recordOutcome(id, status, null);
       return payment.toResponse();
     } catch (BankException ex) {
       Payment payment = paymentsRepository.updateStatus(id, PaymentStatus.OUTCOME_UNKNOWN);
-      LOG.debug("Bank outcome unknown for payment {}", id);
+      recordOutcome(id, PaymentStatus.OUTCOME_UNKNOWN, ex);
       throw new PaymentAuthorizationException(payment.toResponse(), ex);
     }
+  }
+
+  private void recordOutcome(UUID id, PaymentStatus status, BankException failure) {
+    metrics.counter(MetricsBinder.PROCESSED, "status", status.getName()).increment();
+    var event = failure == null ? LOG.atInfo() : LOG.atError();
+    if (failure != null) {
+      int code = failure.getStatus().value();
+      metrics.counter(MetricsBinder.BANK_ERRORS, "status", Integer.toString(code)).increment();
+      event.setCause(failure).addKeyValue("gateway_status", code);
+    }
+    event.addKeyValue("payment_id", id).addKeyValue("payment_status", status.getName())
+        .log("Payment authorization completed");
   }
 
   private BankRequestDto toBankRequest(PaymentRequestDto request, String currency) {

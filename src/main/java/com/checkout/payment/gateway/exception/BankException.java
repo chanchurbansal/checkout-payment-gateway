@@ -7,7 +7,11 @@ public class BankException extends RuntimeException {
   private final HttpStatus status;
 
   public BankException(HttpStatus status, String message) {
-    super(message);
+    this(status, message, null);
+  }
+
+  public BankException(HttpStatus status, String message, Throwable cause) {
+    super(message, cause);
     this.status = status;
   }
 

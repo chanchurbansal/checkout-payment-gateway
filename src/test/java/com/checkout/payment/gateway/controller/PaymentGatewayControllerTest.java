@@ -18,6 +18,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.checkout.payment.gateway.model.Payment;
 import com.checkout.payment.gateway.model.PaymentRequestDto;
 import com.checkout.payment.gateway.repository.PaymentsRepository;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.net.SocketTimeoutException;
 import java.time.Clock;
 import java.time.Instant;
@@ -79,6 +80,9 @@ class PaymentGatewayControllerTest {
 
   @Autowired
   private MockMvc mvc;
+
+  @Autowired
+  private MeterRegistry metrics;
 
   @Autowired
   private RestTemplate restTemplate;
@@ -198,6 +202,21 @@ class PaymentGatewayControllerTest {
         .andExpect(jsonPath("$.cvv").doesNotExist());
   }
 
+  @Test
+  void logsBankFailureOnceWithoutResponseBody(CapturedOutput output) throws Exception {
+    bank.expect(requestTo("http://localhost:8080/payments"))
+        .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE).body("PRIVATE_BANK_RESPONSE"));
+
+    submit(VALID_REQUEST).andExpect(status().isServiceUnavailable());
+
+    assertThat(output.getOut()).doesNotContain("PRIVATE_BANK_RESPONSE", "222240534320007");
+    var errors = output.getOut().lines().filter(line -> line.contains("\"level\":\"ERROR\"")).toList();
+    assertThat(errors).hasSize(1);
+    var event = new com.fasterxml.jackson.databind.ObjectMapper().readTree(errors.get(0));
+    assertThat(event.path("stack_trace").asText()).contains("BankException",
+        "BankClient.authorize", "Caused by: org.springframework.web.client.HttpServerErrorException");
+  }
+
   static Stream<Arguments> bankFailures() {
     return Stream.of(
         Arguments.of(withStatus(HttpStatus.SERVICE_UNAVAILABLE), 503),
@@ -213,11 +232,17 @@ class PaymentGatewayControllerTest {
   @Test
   void malformedPaymentDoesNotLogInputAtDebugLevel(CapturedOutput output) throws Exception {
     String sensitiveValue = "MALFORMED_PAYMENT_VALUE";
-    submit("{\"cvv\":" + sensitiveValue + "}")
+    var rejected = metrics.counter("payments.rejected", "reason", "malformed");
+    double before = rejected.count();
+    String requestId = submit("{\"cvv\":" + sensitiveValue + "}")
         .andExpect(status().isBadRequest())
-        .andExpect(jsonPath("$.status").value("Rejected"));
+        .andExpect(jsonPath("$.status").value("Rejected"))
+        .andReturn().getResponse().getHeader("X-Request-ID");
 
-    assertThat(output.getAll()).doesNotContain(sensitiveValue);
+    assertThat(rejected.count()).isEqualTo(before + 1);
+    assertThat(requestId).isNotBlank();
+    assertThat(output.getAll()).doesNotContain(sensitiveValue)
+        .contains("\"request_id\":\"" + requestId + "\"", "\"reason\":\"malformed\"");
   }
 
   @Test

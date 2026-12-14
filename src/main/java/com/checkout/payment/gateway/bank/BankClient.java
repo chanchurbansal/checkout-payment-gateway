@@ -28,34 +28,34 @@ public class BankClient {
       ResponseEntity<String> response =
           restTemplate.postForEntity("/payments", request, String.class);
       if (response.getStatusCode() != HttpStatus.OK || response.getBody() == null) {
-        throw unexpectedResponse();
+        throw unexpectedResponse(null);
       }
 
       BankResponseDto decision = objectMapper.readValue(response.getBody(), BankResponseDto.class);
       if (decision == null) {
-        throw unexpectedResponse();
+        throw unexpectedResponse(null);
       }
       return decision;
     } catch (RestClientResponseException ex) {
       if (ex.getStatusCode() == HttpStatus.SERVICE_UNAVAILABLE) {
-        throw unavailable();
+        throw unavailable(ex);
       }
-      throw unexpectedResponse();
+      throw unexpectedResponse(ex);
     } catch (ResourceAccessException ex) {
       if (ex.contains(SocketTimeoutException.class)) {
-        throw new BankException(HttpStatus.GATEWAY_TIMEOUT, "Acquiring bank timed out");
+        throw new BankException(HttpStatus.GATEWAY_TIMEOUT, "Acquiring bank timed out", ex);
       }
-      throw unavailable();
+      throw unavailable(ex);
     } catch (RestClientException | JsonProcessingException ex) {
-      throw unexpectedResponse();
+      throw unexpectedResponse(ex);
     }
   }
 
-  private BankException unavailable() {
-    return new BankException(HttpStatus.SERVICE_UNAVAILABLE, "Acquiring bank unavailable");
+  private BankException unavailable(Throwable cause) {
+    return new BankException(HttpStatus.SERVICE_UNAVAILABLE, "Acquiring bank unavailable", cause);
   }
 
-  private BankException unexpectedResponse() {
-    return new BankException(HttpStatus.BAD_GATEWAY, "Unexpected response from acquiring bank");
+  private BankException unexpectedResponse(Throwable cause) {
+    return new BankException(HttpStatus.BAD_GATEWAY, "Unexpected response from acquiring bank", cause);
   }
 }
